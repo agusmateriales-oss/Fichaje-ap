@@ -1,0 +1,427 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil de usuario (pintor o encargado) con rol de acceso y correo aislado.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID de Firebase Auth del usuario."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nombre visible del pintor o encargado."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120,
+          "description": "Correo electrónico verificado."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["painter", "admin"],
+          "description": "Rol operativo dentro de Aguspintura."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Indica si el integrante está activo."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "role", "active", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Registro confiable de administradores/encargados habilitados.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "PainterAccess": {
+      "title": "PainterAccess",
+      "description": "Credencial de acceso por Nombre y PIN (hash SHA-256 como ID del documento).",
+      "type": "object",
+      "properties": {
+        "painterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["painter", "admin"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "nameKey": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["painterId", "displayName", "role", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "PainterNameRecord": {
+      "title": "PainterNameRecord",
+      "description": "Registro único de nombre normalizado (hash SHA-256) para evitar duplicados y habilitar primer ingreso.",
+      "type": "object",
+      "properties": {
+        "painterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "accessKey": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "hasPin": {
+          "type": "boolean"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["painter", "admin"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["painterId", "displayName", "accessKey", "hasPin", "role", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "PainterSecret": {
+      "title": "PainterSecret",
+      "description": "PIN visible exclusivamente para encargados dentro del panel de administración.",
+      "type": "object",
+      "properties": {
+        "painterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pin": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 6,
+          "pattern": "^[0-9]{4,6}$"
+        },
+        "accessKey": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["painterId", "pin", "accessKey", "displayName", "updatedAt"]
+    },
+    "UserSession": {
+      "title": "UserSession",
+      "description": "Sesión activa vinculada entre el UID anónimo del dispositivo y el painterId validado por PIN.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "painterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accessKey": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["painter", "admin"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "painterId", "accessKey", "displayName", "role", "updatedAt"]
+    },
+    "Obra": {
+      "title": "Obra",
+      "description": "Obra de pintura con coordenadas GPS y radio de geocerca.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "address": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "radiusMeters": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "address", "lat", "lng", "radiusMeters", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "TimeEntry": {
+      "title": "TimeEntry",
+      "description": "Registro de ingreso y salida de un pintor en obra con geolocalización.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "painterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "obraId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "obraName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "completed"]
+        },
+        "clockInAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "clockInLat": {
+          "type": "number"
+        },
+        "clockInLng": {
+          "type": "number"
+        },
+        "clockInAccuracy": {
+          "type": "number"
+        },
+        "clockInDistanceMeters": {
+          "type": "number"
+        },
+        "clockInWithinGeofence": {
+          "type": "boolean"
+        },
+        "clockOutAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "clockOutLat": {
+          "type": "number"
+        },
+        "clockOutLng": {
+          "type": "number"
+        },
+        "clockOutAccuracy": {
+          "type": "number"
+        },
+        "clockOutDistanceMeters": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "painterId",
+        "userName",
+        "obraId",
+        "obraName",
+        "status",
+        "clockInAt",
+        "clockInLat",
+        "clockInLng",
+        "clockInAccuracy",
+        "clockInDistanceMeters",
+        "clockInWithinGeofence",
+        "clockOutAt",
+        "clockOutLat",
+        "clockOutLng",
+        "clockOutAccuracy",
+        "clockOutDistanceMeters",
+        "note",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfiles de usuarios con correo verificado (solo dueño o admin)."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Colección de respaldo para privilegios de administración."
+    },
+    "/painters/{accessKey}": {
+      "schema": { "$ref": "#/entities/PainterAccess" },
+      "description": "Accesos por Nombre y PIN (hash SHA-256) gestionados por encargados o primer ingreso."
+    },
+    "/painterNames/{nameKey}": {
+      "schema": { "$ref": "#/entities/PainterNameRecord" },
+      "description": "Índice único por nombre normalizado (hash SHA-256) para primer ingreso y reinicio de PIN."
+    },
+    "/painterSecrets/{painterId}": {
+      "schema": { "$ref": "#/entities/PainterSecret" },
+      "description": "PIN visible únicamente para encargados desde el panel de administración."
+    },
+    "/sessions/{uid}": {
+      "schema": { "$ref": "#/entities/UserSession" },
+      "description": "Sesión verificada por PIN para vincular dispositivo con painterId."
+    },
+    "/obras/{obraId}": {
+      "schema": { "$ref": "#/entities/Obra" },
+      "description": "Catálogo de obras activas con coordenadas GPS y geocerca."
+    },
+    "/entries/{entryId}": {
+      "schema": { "$ref": "#/entities/TimeEntry" },
+      "description": "Fichajes de ingreso y salida en obra con geolocalización."
+    }
+  }
+}

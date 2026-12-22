@@ -1,0 +1,525 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmailUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedEmailUser() && request.auth.token.email == 'agusmateriales@gmail.com';
+    }
+
+    function hasSession() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/sessions/$(request.auth.uid));
+    }
+
+    function sessionDoc() {
+      return get(/databases/$(database)/documents/sessions/$(request.auth.uid)).data;
+    }
+
+    function hasActivePinSession() {
+      return hasSession() &&
+        exists(/databases/$(database)/documents/painters/$(sessionDoc().accessKey)) &&
+        get(/databases/$(database)/documents/painters/$(sessionDoc().accessKey)).data.active == true &&
+        get(/databases/$(database)/documents/painters/$(sessionDoc().accessKey)).data.painterId == sessionDoc().painterId;
+    }
+
+    function isAuthorizedAppUser() {
+      return isVerifiedEmailUser() || hasActivePinSession();
+    }
+
+    function isPinAdmin() {
+      return hasActivePinSession() &&
+        get(/databases/$(database)/documents/painters/$(sessionDoc().accessKey)).data.role == 'admin';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() ||
+        (isVerifiedEmailUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))) ||
+        isPinAdmin();
+    }
+
+    function isOwner(userId) {
+      return isVerifiedEmailUser() && request.auth.uid == userId;
+    }
+
+    function isCurrentPainter(painterId) {
+      return (isVerifiedEmailUser() && painterId == request.auth.uid) ||
+        (hasActivePinSession() && sessionDoc().painterId == painterId);
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAccessKey(key) {
+      return key is string && key.size() == 64 && key.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidLatLng(lat, lng) {
+      return (lat is float || lat is int) &&
+        (lng is float || lng is int) &&
+        lat >= -90 && lat <= 90 &&
+        lng >= -180 && lng <= 180;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.role in ['painter', 'admin'] &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        isValidId(data.grantedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPainterAccess(data) {
+      return data.keys().hasAll(['painterId', 'displayName', 'role', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['painterId', 'displayName', 'role', 'active', 'nameKey', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.painterId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.role in ['painter', 'admin'] &&
+        data.active is bool &&
+        (!('nameKey' in data) || isValidAccessKey(data.nameKey)) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPainterNameRecord(data) {
+      return data.keys().hasAll(['painterId', 'displayName', 'accessKey', 'hasPin', 'role', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['painterId', 'displayName', 'accessKey', 'hasPin', 'role', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.painterId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.accessKey is string && data.accessKey.size() <= 64 &&
+        data.hasPin is bool &&
+        ((data.hasPin == true && isValidAccessKey(data.accessKey)) || (data.hasPin == false && data.accessKey == '')) &&
+        data.role in ['painter', 'admin'] &&
+        data.active is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPainterSecret(data, painterId) {
+      return data.keys().hasAll(['painterId', 'pin', 'accessKey', 'displayName', 'updatedAt']) &&
+        data.keys().hasOnly(['painterId', 'pin', 'accessKey', 'displayName', 'updatedAt']) &&
+        isValidId(data.painterId) &&
+        data.painterId == painterId &&
+        data.pin is string && data.pin.size() >= 4 && data.pin.size() <= 6 && data.pin.matches('^[0-9]{4,6}$') &&
+        isValidAccessKey(data.accessKey) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSession(data, uid) {
+      return data.keys().hasAll(['uid', 'painterId', 'accessKey', 'displayName', 'role', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'painterId', 'accessKey', 'displayName', 'role', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == uid &&
+        isValidId(data.painterId) &&
+        isValidAccessKey(data.accessKey) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.role in ['painter', 'admin'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidObra(data) {
+      return data.keys().hasAll(['name', 'address', 'lat', 'lng', 'radiusMeters', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'address', 'lat', 'lng', 'radiusMeters', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.address is string && data.address.size() <= 160 &&
+        isValidLatLng(data.lat, data.lng) &&
+        (data.radiusMeters is float || data.radiusMeters is int) &&
+        data.radiusMeters >= 20 && data.radiusMeters <= 5000 &&
+        data.active is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTimeEntry(data) {
+      return data.keys().hasAll([
+          'userId', 'painterId', 'userName', 'obraId', 'obraName', 'status',
+          'clockInAt', 'clockInLat', 'clockInLng', 'clockInAccuracy',
+          'clockInDistanceMeters', 'clockInWithinGeofence',
+          'clockOutAt', 'clockOutLat', 'clockOutLng', 'clockOutAccuracy',
+          'clockOutDistanceMeters', 'note', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'painterId', 'userName', 'obraId', 'obraName', 'status',
+          'clockInAt', 'clockInLat', 'clockInLng', 'clockInAccuracy',
+          'clockInDistanceMeters', 'clockInWithinGeofence',
+          'clockOutAt', 'clockOutLat', 'clockOutLng', 'clockOutAccuracy',
+          'clockOutDistanceMeters', 'note', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        isValidId(data.painterId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        isValidId(data.obraId) &&
+        data.obraName is string && data.obraName.size() >= 1 && data.obraName.size() <= 120 &&
+        data.status in ['active', 'completed'] &&
+        data.clockInAt is timestamp &&
+        isValidLatLng(data.clockInLat, data.clockInLng) &&
+        (data.clockInAccuracy is float || data.clockInAccuracy is int) &&
+        data.clockInAccuracy >= 0 && data.clockInAccuracy <= 50000 &&
+        (data.clockInDistanceMeters is float || data.clockInDistanceMeters is int) &&
+        data.clockInDistanceMeters >= -1 && data.clockInDistanceMeters <= 20000000 &&
+        data.clockInWithinGeofence is bool &&
+        (data.clockOutAt == null || data.clockOutAt is timestamp) &&
+        ((data.clockOutLat == null && data.clockOutLng == null) || isValidLatLng(data.clockOutLat, data.clockOutLng)) &&
+        (data.clockOutAccuracy == null || ((data.clockOutAccuracy is float || data.clockOutAccuracy is int) && data.clockOutAccuracy >= 0 && data.clockOutAccuracy <= 50000)) &&
+        (data.clockOutDistanceMeters == null || ((data.clockOutDistanceMeters is float || data.clockOutDistanceMeters is int) && data.clockOutDistanceMeters >= -1 && data.clockOutDistanceMeters <= 20000000)) &&
+        data.note is string && data.note.size() <= 240 &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} (PII Isolated) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAuthorizedAppUser() && (resource.data.uid == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(userId) &&
+        isVerifiedEmailUser() &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner(userId) && incoming().email == request.auth.token.email && (incoming().role == 'painter' || isBootstrapAdmin())) ||
+          isAdmin()
+        );
+
+      allow update: if isValidId(userId) &&
+        isVerifiedEmailUser() &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().active == existing().active &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])) ||
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'active', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // --- Collection: /admins/{userId} ---
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) &&
+        isAdmin() &&
+        isValidAdminRecord(incoming(), userId) &&
+        incoming().grantedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // --- Collection: /painters/{accessKey} (Nombre + PIN) ---
+    match /painters/{accessKey} {
+      // Exact lookup by SHA-256 accessKey only; listing restricted strictly to admins
+      allow get: if isSignedIn() && isValidAccessKey(accessKey);
+      allow list: if isAdmin();
+
+      allow create: if isValidAccessKey(accessKey) &&
+        isSignedIn() &&
+        isValidPainterAccess(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().role == 'painter' &&
+            incoming().active == true &&
+            'nameKey' in incoming() &&
+            existsAfter(/databases/$(database)/documents/painterNames/$(incoming().nameKey)) &&
+            getAfter(/databases/$(database)/documents/painterNames/$(incoming().nameKey)).data.accessKey == accessKey &&
+            getAfter(/databases/$(database)/documents/painterNames/$(incoming().nameKey)).data.painterId == incoming().painterId &&
+            getAfter(/databases/$(database)/documents/painterNames/$(incoming().nameKey)).data.hasPin == true &&
+            getAfter(/databases/$(database)/documents/painterNames/$(incoming().nameKey)).data.role == 'painter' &&
+            existsAfter(/databases/$(database)/documents/painterSecrets/$(incoming().painterId)) &&
+            getAfter(/databases/$(database)/documents/painterSecrets/$(incoming().painterId)).data.accessKey == accessKey &&
+            (
+              (
+                !exists(/databases/$(database)/documents/painterNames/$(incoming().nameKey)) &&
+                incoming().painterId == request.auth.uid
+              ) ||
+              (
+                exists(/databases/$(database)/documents/painterNames/$(incoming().nameKey)) &&
+                get(/databases/$(database)/documents/painterNames/$(incoming().nameKey)).data.hasPin == false &&
+                get(/databases/$(database)/documents/painterNames/$(incoming().nameKey)).data.active == true &&
+                get(/databases/$(database)/documents/painterNames/$(incoming().nameKey)).data.role == 'painter' &&
+                incoming().painterId == get(/databases/$(database)/documents/painterNames/$(incoming().nameKey)).data.painterId
+              )
+            )
+          )
+        );
+
+      allow update: if isValidAccessKey(accessKey) &&
+        isAdmin() &&
+        isValidPainterAccess(incoming()) &&
+        incoming().painterId == existing().painterId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'active', 'nameKey', 'updatedAt']);
+
+      allow delete: if isValidAccessKey(accessKey) && isAdmin();
+    }
+
+    // --- Collection: /painterNames/{nameKey} (Unique Name Registry for First-Time PIN Creation) ---
+    match /painterNames/{nameKey} {
+      allow get: if isSignedIn() && isValidAccessKey(nameKey);
+      allow list: if isAdmin();
+
+      allow create: if isValidAccessKey(nameKey) &&
+        isSignedIn() &&
+        isValidPainterNameRecord(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().hasPin == true &&
+            existsAfter(/databases/$(database)/documents/painters/$(incoming().accessKey)) &&
+            getAfter(/databases/$(database)/documents/painters/$(incoming().accessKey)).data.painterId == incoming().painterId &&
+            existsAfter(/databases/$(database)/documents/painterSecrets/$(incoming().painterId)) &&
+            getAfter(/databases/$(database)/documents/painterSecrets/$(incoming().painterId)).data.accessKey == incoming().accessKey &&
+            (
+              (
+                !exists(/databases/$(database)/documents/painters/$(incoming().accessKey)) &&
+                incoming().role == 'painter' &&
+                incoming().active == true &&
+                incoming().painterId == request.auth.uid
+              ) ||
+              (
+                exists(/databases/$(database)/documents/painters/$(incoming().accessKey)) &&
+                get(/databases/$(database)/documents/painters/$(incoming().accessKey)).data.painterId == incoming().painterId &&
+                get(/databases/$(database)/documents/painters/$(incoming().accessKey)).data.role == incoming().role &&
+                get(/databases/$(database)/documents/painters/$(incoming().accessKey)).data.active == incoming().active
+              )
+            )
+          )
+        );
+
+      allow update: if isValidAccessKey(nameKey) &&
+        isSignedIn() &&
+        isValidPainterNameRecord(incoming()) &&
+        incoming().painterId == existing().painterId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'accessKey', 'hasPin', 'role', 'active', 'updatedAt'])
+          ) ||
+          (
+            existing().hasPin == false &&
+            existing().active == true &&
+            existing().role == 'painter' &&
+            incoming().hasPin == true &&
+            incoming().role == 'painter' &&
+            incoming().active == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'accessKey', 'hasPin', 'updatedAt']) &&
+            existsAfter(/databases/$(database)/documents/painters/$(incoming().accessKey)) &&
+            getAfter(/databases/$(database)/documents/painters/$(incoming().accessKey)).data.painterId == existing().painterId &&
+            existsAfter(/databases/$(database)/documents/painterSecrets/$(existing().painterId)) &&
+            getAfter(/databases/$(database)/documents/painterSecrets/$(existing().painterId)).data.accessKey == incoming().accessKey
+          )
+        );
+
+      allow delete: if isValidAccessKey(nameKey) && isAdmin();
+    }
+
+    // --- Collection: /painterSecrets/{painterId} (Admin-Only Visible PIN Storage) ---
+    match /painterSecrets/{painterId} {
+      allow get, list: if isAdmin();
+
+      allow create: if isValidId(painterId) &&
+        isSignedIn() &&
+        isValidPainterSecret(incoming(), painterId) &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existsAfter(/databases/$(database)/documents/painters/$(incoming().accessKey)) &&
+            getAfter(/databases/$(database)/documents/painters/$(incoming().accessKey)).data.painterId == painterId
+          )
+        );
+
+      allow update: if isValidId(painterId) &&
+        isAdmin() &&
+        isValidPainterSecret(incoming(), painterId) &&
+        incoming().painterId == existing().painterId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['pin', 'accessKey', 'displayName', 'updatedAt']);
+
+      allow delete: if isValidId(painterId) && isAdmin();
+    }
+
+    // --- Collection: /sessions/{uid} (PIN Session Binding) ---
+    match /sessions/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && request.auth.uid == uid;
+      allow list: if false;
+
+      allow create, update: if isValidId(uid) &&
+        isSignedIn() &&
+        request.auth.uid == uid &&
+        isValidSession(incoming(), uid) &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/painters/$(incoming().accessKey)) &&
+        get(/databases/$(database)/documents/painters/$(incoming().accessKey)).data.active == true &&
+        get(/databases/$(database)/documents/painters/$(incoming().accessKey)).data.painterId == incoming().painterId &&
+        get(/databases/$(database)/documents/painters/$(incoming().accessKey)).data.displayName == incoming().displayName &&
+        get(/databases/$(database)/documents/painters/$(incoming().accessKey)).data.role == incoming().role;
+
+      allow delete: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());
+    }
+
+    // --- Collection: /obras/{obraId} ---
+    match /obras/{obraId} {
+      allow get: if isValidId(obraId) && isAuthorizedAppUser() && (existing().active == true || isAdmin());
+      allow list: if isAuthorizedAppUser() && (resource.data.active == true || isAdmin());
+
+      allow create: if isValidId(obraId) &&
+        isAdmin() &&
+        isValidObra(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(obraId) &&
+        isAdmin() &&
+        isValidObra(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'lat', 'lng', 'radiusMeters', 'active', 'updatedAt']);
+
+      allow delete: if isValidId(obraId) && isAdmin();
+    }
+
+    // --- Collection: /entries/{entryId} ---
+    match /entries/{entryId} {
+      allow get: if isValidId(entryId) && isAuthorizedAppUser() && (
+        existing().userId == request.auth.uid ||
+        isCurrentPainter(existing().painterId) ||
+        isAdmin()
+      );
+      allow list: if isAuthorizedAppUser() && (
+        resource.data.userId == request.auth.uid ||
+        isCurrentPainter(resource.data.painterId) ||
+        isAdmin()
+      );
+
+      allow create: if isValidId(entryId) &&
+        isAuthorizedAppUser() &&
+        isValidTimeEntry(incoming()) &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            incoming().userId == request.auth.uid &&
+            isCurrentPainter(incoming().painterId) &&
+            incoming().status == 'active' &&
+            incoming().clockInAt == request.time &&
+            incoming().clockOutAt == null &&
+            incoming().clockOutLat == null &&
+            incoming().clockOutLng == null &&
+            incoming().clockOutAccuracy == null &&
+            incoming().clockOutDistanceMeters == null &&
+            incoming().obraId != 'general' &&
+            incoming().clockInWithinGeofence == true &&
+            exists(/databases/$(database)/documents/obras/$(incoming().obraId))
+          ) ||
+          (
+            isAdmin() &&
+            (incoming().obraId == 'general' || exists(/databases/$(database)/documents/obras/$(incoming().obraId)))
+          )
+        );
+
+      allow update: if isValidId(entryId) &&
+        isAuthorizedAppUser() &&
+        isValidTimeEntry(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().painterId == existing().painterId &&
+        incoming().clockInAt == existing().clockInAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isCurrentPainter(existing().painterId) &&
+            existing().status == 'active' &&
+            incoming().status == 'completed' &&
+            incoming().obraId == existing().obraId &&
+            incoming().obraName == existing().obraName &&
+            incoming().userName == existing().userName &&
+            incoming().clockInLat == existing().clockInLat &&
+            incoming().clockInLng == existing().clockInLng &&
+            incoming().clockInAccuracy == existing().clockInAccuracy &&
+            incoming().clockInDistanceMeters == existing().clockInDistanceMeters &&
+            incoming().clockInWithinGeofence == existing().clockInWithinGeofence &&
+            incoming().clockOutAt == request.time &&
+            incoming().clockOutLat != null &&
+            incoming().clockOutLng != null &&
+            incoming().clockOutAccuracy != null &&
+            incoming().clockOutDistanceMeters != null &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'clockOutAt', 'clockOutLat', 'clockOutLng',
+              'clockOutAccuracy', 'clockOutDistanceMeters', 'note', 'updatedAt'
+            ])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'obraId', 'obraName', 'clockOutAt', 'clockOutLat',
+              'clockOutLng', 'clockOutAccuracy', 'clockOutDistanceMeters', 'note', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(entryId) && isAdmin();
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Aguspintura Fichaje",
+  "description": "Control de ingreso y salida en obra con geolocalización automática en un toque para pintores de Aguspintura.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
